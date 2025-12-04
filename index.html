@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Amigo Secreto — Sorteador</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--glass:rgba(255,255,255,0.03)}
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;display:flex;align-items:center;justify-content:center;padding:24px;margin:0;background:linear-gradient(180deg,#071128 0%, #05223a 100%);color:#e6eef6}
+    .wrapper{width:100%;max-width:920px}
+    header{display:flex;align-items:baseline;gap:12px;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:18px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6);}
+
+    .grid{display:grid;grid-template-columns:1fr 380px;gap:16px}
+    @media (max-width:880px){.grid{grid-template-columns:1fr}}
+
+    textarea{width:100%;min-height:220px;padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:var(--glass);color:inherit;resize:vertical}
+    label{display:block;font-size:13px;margin-bottom:6px;color:var(--muted)}
+
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    button{background:var(--accent);border:0;color:#042029;padding:10px 12px;border-radius:8px;font-weight:600;cursor:pointer}
+    button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+    button.ghost{background:transparent;border:0;color:var(--muted)}
+
+    .results{margin-top:12px;display:grid;gap:8px}
+    .item{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:8px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.02)}
+    .name{font-weight:700}
+    .assigned{font-weight:600;color:var(--muted)}
+
+    .small{font-size:13px;color:var(--muted)}
+    .actions{display:flex;gap:8px;align-items:center}
+
+    footer{margin-top:12px;color:var(--muted);font-size:13px}
+
+    .hint{font-size:13px;color:var(--muted);margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <header>
+      <div>
+        <h1>Amigo Secreto — Sorteador</h1>
+        <p class="lead">Cole os nomes (uma linha por pessoa) e clique em <strong>Sorteio</strong>. O sistema evita que alguém tire a si próprio.</p>
+      </div>
+    </header>
+
+    <div class="card grid">
+      <div>
+        <label for="names">Nomes (uma pessoa por linha)</label>
+        <textarea id="names" placeholder="Ex:\nJoão\nMaria\nPedro\nAna"></textarea>
+
+        <div class="controls">
+          <button id="draw">Sorteio</button>
+          <button id="revealAll" class="secondary">Revelar todos</button>
+          <button id="copy" class="ghost">Copiar resultado</button>
+          <button id="download" class="ghost">Baixar (.txt)</button>
+        </div>
+
+        <p class="hint">Dica: para usar em festas, mantenha o dispositivo fechado e revele apenas para cada participante individualmente.</p>
+      </div>
+
+      <aside>
+        <div class="small">Configurações</div>
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+          <label style="flex:1">
+            <input type="checkbox" id="allowSelf" /> Permitir que alguém tire a si mesmo
+          </label>
+        </div>
+
+        <div style="margin-top:12px">
+          <div class="small">Resultado</div>
+          <div id="results" class="results" aria-live="polite"></div>
+        </div>
+
+        <footer>
+          <div class="small">Validação: não funciona com 1 participante. Para 2 participantes, o sorteio é automático (A &lt;-&gt; B).</div>
+        </footer>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // Helpers
+    const el = id => document.getElementById(id);
+
+    function shuffle(array) {
+      // Fisher-Yates
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+      return array;
+    }
+
+    function derangement(names) {
+      // returns an array of assigned names where assigned[i] != names[i]
+      const n = names.length;
+      if (n <= 1) return null;
+      if (n === 2) return [names[1], names[0]]; // swap
+
+      let assigned = names.slice();
+      let attempts = 0;
+      do {
+        shuffle(assigned);
+        attempts++;
+        // safety: after many attempts, we perform a deterministic fix
+        if (attempts > 1000) {
+          // fix any fixed points by swapping with next
+          for (let i = 0; i < n; i++) {
+            if (assigned[i] === names[i]) {
+              const j = (i + 1) % n;
+              [assigned[i], assigned[j]] = [assigned[j], assigned[i]];
+            }
+          }
+          break;
+        }
+      } while (assigned.some((a, i) => a === names[i]));
+
+      return assigned;
+    }
+
+    function parseNames(text) {
+      const lines = text.split(/\n|,|;/).map(s => s.trim()).filter(Boolean);
+      // remove duplicates while preserving order
+      const seen = new Set();
+      const unique = [];
+      for (const s of lines) {
+        if (!seen.has(s)) { seen.add(s); unique.push(s); }
+      }
+      return unique;
+    }
+
+    function renderResults(names, assigned, reveal=false) {
+      const container = el('results');
+      container.innerHTML = '';
+      for (let i = 0; i < names.length; i++) {
+        const div = document.createElement('div');
+        div.className = 'item';
+
+        const left = document.createElement('div');
+        left.innerHTML = `<div class="name">${escapeHtml(names[i])}</div><div class="small">participante</div>`;
+
+        const right = document.createElement('div');
+        right.className = 'actions';
+
+        const assignedSpan = document.createElement('div');
+        assignedSpan.className = 'assigned';
+        assignedSpan.textContent = reveal ? assigned[i] : '•••••';
+
+        const btn = document.createElement('button');
+        btn.textContent = reveal ? 'Ocultar' : 'Revelar';
+        btn.className = 'secondary';
+        btn.onclick = () => {
+          const showing = assignedSpan.textContent !== '•••••';
+          assignedSpan.textContent = showing ? '•••••' : assigned[i];
+          btn.textContent = showing ? 'Revelar' : 'Ocultar';
+        };
+
+        right.appendChild(assignedSpan);
+        right.appendChild(btn);
+
+        div.appendChild(left);
+        div.appendChild(right);
+        container.appendChild(div);
+      }
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, function(m) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"})[m]; });
+    }
+
+    // Actions
+    el('draw').addEventListener('click', () => {
+      const text = el('names').value;
+      const names = parseNames(text);
+      const allowSelf = el('allowSelf').checked;
+
+      if (names.length < 2) {
+        alert('Adicione pelo menos 2 participantes.');
+        return;
+      }
+
+      let assigned;
+      if (allowSelf) {
+        // simple shuffle
+        assigned = names.slice();
+        shuffle(assigned);
+      } else {
+        assigned = derangement(names);
+        if (!assigned) { alert('Não foi possível sortear com apenas 1 participante.'); return; }
+      }
+
+      // store for other actions
+      window.__amigo = {names, assigned};
+
+      renderResults(names, assigned, false);
+    });
+
+    el('revealAll').addEventListener('click', () => {
+      if (!window.__amigo) return alert('Primeiro faça o sorteio.');
+      renderResults(window.__amigo.names, window.__amigo.assigned, true);
+    });
+
+    el('copy').addEventListener('click', async () => {
+      if (!window.__amigo) return alert('Primeiro faça o sorteio.');
+      const pairs = window.__amigo.names.map((n,i)=>`${n} -> ${window.__amigo.assigned[i]}`).join('\n');
+      try {
+        await navigator.clipboard.writeText(pairs);
+        alert('Resultado copiado para a área de transferência.');
+      } catch (e) {
+        alert('Erro ao copiar — seu navegador pode não permitir acesso à área de transferência.');
+      }
+    });
+
+    el('download').addEventListener('click', () => {
+      if (!window.__amigo) return alert('Primeiro faça o sorteio.');
+      const pairs = window.__amigo.names.map((n,i)=>`${n} -> ${window.__amigo.assigned[i]}`).join('\n');
+      const blob = new Blob([pairs], {type: 'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'amigo-secreto.txt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    // accessibility: allow Ctrl+Enter to sort
+    el('names').addEventListener('keydown', (e)=>{
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        el('draw').click();
+      }
+    });
+  </script>
+</body>
+</html>
